@@ -1,60 +1,144 @@
-import './style.css'
-import typescriptLogo from './assets/typescript.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import { setupCounter } from './counter.ts'
+import type { AppState } from './types/restaurant';
+import { renderRestaurantList } from './ui/restaurantList';
+import { renderRestaurantDetail } from './ui/restaurantDetail';
+import { renderCartView } from './ui/cartView';
+import { getCart, addItemToCart, updateCartItemQuantity, removeCartItem, initializeCart } from './services/cartService';
+import { getRestaurantById } from './services/restaurantService';
+import { renderCartIndicator } from './ui/cartIndicator';
 
-document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
-<section id="center">
-  <div class="hero">
-    <img src="${heroImg}" class="base" width="170" height="179">
-    <img src="${typescriptLogo}" class="framework" alt="TypeScript logo"/>
-    <img src=${viteLogo} class="vite" alt="Vite logo" />
-  </div>
-  <div>
-    <h1>Get started</h1>
-    <p>Edit <code>src/main.ts</code> and save to test <code>HMR</code></p>
-  </div>
-  <button id="counter" type="button" class="counter"></button>
-</section>
+// App state
+let appState: AppState = {
+  currentView: 'list',
+  selectedRestaurantId: null,
+};
 
-<div class="ticks"></div>
+// Initialize cart on app start
+initializeCart();
+renderCartIndicator(getCart());
 
-<section id="next-steps">
-  <div id="docs">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#documentation-icon"></use></svg>
-    <h2>Documentation</h2>
-    <p>Your questions, answered</p>
-    <ul>
-      <li>
-        <a href="https://vite.dev/" target="_blank">
-          <img class="logo" src=${viteLogo} alt="" />
-          Explore Vite
-        </a>
-      </li>
-      <li>
-        <a href="https://www.typescriptlang.org" target="_blank">
-          <img class="button-icon" src="${typescriptLogo}" alt="">
-          Learn more
-        </a>
-      </li>
-    </ul>
-  </div>
-  <div id="social">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#social-icon"></use></svg>
-    <h2>Connect with us</h2>
-    <p>Join the Vite community</p>
-    <ul>
-      <li><a href="https://github.com/vitejs/vite" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#github-icon"></use></svg>GitHub</a></li>
-      <li><a href="https://chat.vite.dev/" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#discord-icon"></use></svg>Discord</a></li>
-      <li><a href="https://x.com/vite_js" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#x-icon"></use></svg>X.com</a></li>
-      <li><a href="https://bsky.app/profile/vite.dev" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#bluesky-icon"></use></svg>Bluesky</a></li>
-    </ul>
-  </div>
-</section>
+// Render function
+function render() {
+  const app = document.getElementById('app')!;
+  
+  if (appState.currentView === 'list') {
+    app.innerHTML = renderRestaurantList();
+  } else if (appState.currentView === 'detail' && appState.selectedRestaurantId) {
+    app.innerHTML = renderRestaurantDetail(appState.selectedRestaurantId);
+  } else if (appState.currentView === 'cart') {
+    app.innerHTML = renderCartView(getCart());
+  }
+  
+  attachEventListeners();
+}
 
-<div class="ticks"></div>
-<section id="spacer"></section>
-`
+// Event listeners
+function attachEventListeners() {
+  // Remove old listeners to prevent duplicates
+  document.removeEventListener('click', handleClick);
+  document.addEventListener('click', handleClick);
+}
 
-setupCounter(document.querySelector<HTMLButtonElement>('#counter')!)
+function handleClick(e: Event) {
+  const target = e.target as HTMLElement;
+  
+  // Handle restaurant card clicks
+  const card = target.closest('[data-restaurant-id]');
+  if (card) {
+    const restaurantId = card.getAttribute('data-restaurant-id')!;
+    appState.currentView = 'detail';
+    appState.selectedRestaurantId = restaurantId;
+    render();
+    return;
+  }
+  
+  // Handle back button clicks
+  if (target.id === 'back-btn' || target.closest('#back-btn')) {
+    appState.currentView = 'list';
+    appState.selectedRestaurantId = null;
+    render();
+    return;
+  }
+  
+  // Handle "Add to Cart" button clicks
+  if (target.dataset.action === 'add-to-cart') {
+    const menuItemId = target.dataset.menuItemId;
+    if (!menuItemId || !appState.selectedRestaurantId) return;
+    
+    const restaurant = getRestaurantById(appState.selectedRestaurantId);
+    const menuItem = restaurant?.menuItems.find(item => item.id === menuItemId);
+    
+    if (menuItem && restaurant) {
+      addItemToCart(menuItem, restaurant);
+      renderCartIndicator(getCart());
+      
+      // Optional: Show brief "Added!" feedback
+      target.textContent = 'Added!';
+      setTimeout(() => {
+        target.textContent = 'Add to Cart';
+      }, 1000);
+    }
+    return;
+  }
+  
+  // Handle "View Cart" button clicks
+  if (target.id === 'view-cart-btn' || target.closest('#view-cart-btn')) {
+    appState.currentView = 'cart';
+    render();
+    return;
+  }
+  
+  // Handle "Continue Shopping" button clicks
+  if (target.id === 'continue-shopping-btn' || target.closest('#continue-shopping-btn')) {
+    appState.currentView = 'list';
+    appState.selectedRestaurantId = null;
+    render();
+    return;
+  }
+  
+  // Handle cart item quantity increment
+  if (target.dataset.action === 'increment') {
+    const cartItemId = target.closest('[data-cart-item-id]')?.getAttribute('data-cart-item-id');
+    if (cartItemId) {
+      const cart = getCart();
+      const item = cart.items.find(i => i.id === cartItemId);
+      if (item) {
+        updateCartItemQuantity(cartItemId, item.quantity + 1);
+        renderCartIndicator(getCart());
+        appState.currentView = 'cart'; // Stay on cart view
+        render();
+      }
+    }
+    return;
+  }
+  
+  // Handle cart item quantity decrement
+  if (target.dataset.action === 'decrement') {
+    const cartItemId = target.closest('[data-cart-item-id]')?.getAttribute('data-cart-item-id');
+    if (cartItemId) {
+      const cart = getCart();
+      const item = cart.items.find(i => i.id === cartItemId);
+      if (item) {
+        updateCartItemQuantity(cartItemId, item.quantity - 1);
+        renderCartIndicator(getCart());
+        appState.currentView = 'cart'; // Stay on cart view
+        render();
+      }
+    }
+    return;
+  }
+  
+  // Handle cart item remove
+  if (target.dataset.action === 'remove') {
+    const cartItemId = target.closest('[data-cart-item-id]')?.getAttribute('data-cart-item-id');
+    if (cartItemId) {
+      removeCartItem(cartItemId);
+      renderCartIndicator(getCart());
+      appState.currentView = 'cart'; // Stay on cart view
+      render();
+    }
+    return;
+  }
+}
+
+// Initial render
+render();
